@@ -259,7 +259,7 @@ ul.tight{margin:4px 0;padding-left:20px}
       <label for="r_T" id="r_T_l">戦うターン数<input id="r_T" type="number" value="100"></label>
       <label for="r_mobj" id="r_mobj_l" class="hidden">比べ方<select id="r_mobj"><option value="fast">早く倒す</option><option value="baika">素材倍化（倒せる範囲で）</option></select></label>
       <label for="r_ctr" id="r_ctr_l">相手の反撃<select id="r_ctr"><option value="1">反撃してくる</option><option value="0">反撃してこない</option></select></label>
-      <label for="r_deb" id="r_deb_l" class="hidden">敵被ダメ+X%（ほかの人と競うとき）<select id="r_deb"><option value="0">競う（ほかの人も得する分を差し引く）</option><option value="1">協力（味方が上がる分も足す）</option></select></label>
+      <label for="r_deb" id="r_deb_l" class="hidden">敵被ダメ+X%（ほかの人と競うとき）<select id="r_deb"><option value="0">競う（同じ相手を殴るほかの同盟も得する分を差し引く）</option><option value="1">協力（同じ相手を殴る味方が上がる分も足す）</option><option value="2">自分の分だけ（ほかに殴る部隊がいないとき）</option></select></label>
     </div>
     <div class="form hidden" id="r_arena">
       <label for="a_T">戦うターン数（チャージ10ターンごと）<input id="a_T" type="number" value="40"></label>
@@ -269,6 +269,7 @@ ul.tight{margin:4px 0;padding-left:20px}
       <label for="x_sup">サポートのボーナス（%）<input id="x_sup" type="number" value="25"></label>
       <label for="x_actT">アクティブスキルを撃つターン<input id="x_actT" type="number" value="20"></label>
       <label for="x_AS">アクティブスキル攻撃力（装備・%）<input id="x_AS" type="number" value="0"></label>
+      <label for="x_obj">比べ方<select id="x_obj"><option value="dmg">与ダメ重視</option><option value="heal">回復キャラを入れる</option><option value="baika">素材倍化を重視</option></select></label>
     </div>
     <div class="form hidden" id="r_abyss">
       <label for="z_sup">サポート2人のボーナス（%）<input id="z_sup" type="number" value="12"></label>
@@ -1050,7 +1051,7 @@ function psInit() {
 function enemy() {
   const k = $("g_kind").value, type = $("g_type").value; let attr = $("g_attr").value, sp = $("g_sp").value;
   const boss = k === "領域改稿";
-  if (boss) { const [ba, bs] = $("g_boss").value.split("|"); attr = ba; sp = bs; } // 領域改稿はボス名から属性・種族
+  if (boss || k === "レイド") { const [ba, bs] = $("g_boss").value.split("|"); attr = ba; sp = bs; } // 領域改稿・レイドはボス名から属性・種族
   const mon = k.startsWith("魔獣") || k === "キザハシ" || boss || k === "レイド";
   if (k === "レイド") return { k, attr, type: "", sp, mon: true, boss: false, raid: true, vault: false, rally: false, facility: false, field: false };
   if (k === "奈落（野戦）") return { k, attr, type, sp: "", mon: false, boss: false, abyss: true, abyssField: true, vault: false, rally: false, facility: false, field: true };
@@ -1067,10 +1068,10 @@ function enemyTarget(E) {
 }
 function enemyUI() {
   const E = enemy();
-  $("g_sp_l").classList.toggle("hidden", !E.mon || E.k === "キザハシ" || !!E.boss);
-  $("g_boss_l").classList.toggle("hidden", !E.boss);
+  $("g_sp_l").classList.toggle("hidden", !E.mon || E.k === "キザハシ" || !!E.boss || !!E.raid);
+  $("g_boss_l").classList.toggle("hidden", !E.boss && !E.raid);
   $("g_type_l").classList.toggle("hidden", E.mon || !!E.arena);
-  $("g_attr").closest("label").classList.toggle("hidden", !!E.arena || (!!E.abyss && !E.abyssField) || !!E.boss);
+  $("g_attr").closest("label").classList.toggle("hidden", !!E.arena || (!!E.abyss && !E.abyssField) || !!E.boss || !!E.raid);
   if (E.abyss && !E.abyssField) $("g_type_l").classList.add("hidden");
   $("g_fac_l").classList.toggle("hidden", !E.abyss || !!E.abyssField);
   if (E.gather) { $("g_type_l").classList.add("hidden"); $("g_attr").closest("label").classList.add("hidden"); $("g_sp_l").classList.add("hidden"); }
@@ -1107,7 +1108,7 @@ $("g_cat").value = catOf($("g_kind").value); fillKinds($("g_kind").value);
 $("g_cat").addEventListener("change", () => { fillKinds(""); $("g_kind").dispatchEvent(new Event("change", { bubbles: true })); });
 $("g_kind").addEventListener("change", () => { enemyUI(); rankDefaults(); rankModeUI(); if (typeof tabsForEnv === "function") tabsForEnv(); });
 $("g_fac").addEventListener("change", () => { enemyUI(); rankDefaults(); rankModeUI(); });
-["g_attr", "g_sp", "g_type", "g_boss", "g_res", "g_gw"].forEach(id => $(id).addEventListener("change", rankModeUI));
+["g_attr", "g_sp", "g_type", "g_boss", "g_res", "g_gw", "x_obj"].forEach(id => $(id).addEventListener("change", rankModeUI));
 ["g_res", "g_gw"].forEach(id => $(id).addEventListener("change", () => { if (typeof renderEquip === "function") renderEquip(); }));
 function badgeAdd() {
   const ln = $("h_L").value, sn = $("h_S").value, k = $("h_tg").value;
@@ -1292,15 +1293,15 @@ function rankModeUI() {
   const E = enemy(), m = rankMode();
   const show = (id, on) => $(id).classList.toggle("hidden", !on);
   show("r_vlv_l", m === "vault"); show("r_lv_l", m === "monster"); show("r_mobj_l", m === "monster"); show("r_T_l", m === "long" || m === "boss" || m === "abyss" || m === "raid"); show("r_ctr_l", (m === "long" && E.k !== "キザハシ") || m === "boss" || m === "abyss"); show("r_abyss", m === "abyss"); show("r_deb_l", isComp(E)); show("r_raid", m === "raid"); show("r_boss", m === "boss"); show("r_arena", m === "arena");
-  $("r_enote").textContent = m === "gather" ? `採集（${E.res === "all" ? "4資源の平均" : RES[+E.res]}）で、リーダー・サブのトリガーの「採集量・採集速度・行軍速度・運搬量」を重みで合計した点数の高い順に並べます。装備の分は入っていません（装備の最適化で選べます）。キャラがかぶらない「おすすめの5部隊」も出します。` : E.k === "キザハシ" ? `キザハシ（${E.attr}）で、決めたターン数の与ダメが多い順に並べます。こっちの反撃はなし、そのかわり相手の通常攻撃で毎ターン兵が約0.34%ずつ減っていく前提です（相手の属性が有利なら1.114倍減る）。兵が減ると与ダメも下がります。` : E.abyssField ? `奈落の野戦（相手 ${E.attr}・${E.type}兵）で、3人編成を決めたターン数の「与ダメ×耐久」が大きい順に並べます。耐久は被ダメ軽減・回復から。` : m === "raid" ? `レイド（${E.attr}・${E.sp}）で、3人編成を決めたターン数の与ダメ（通常・反撃・チャージ・アクティブ）が多い順に並べます。` : m === "abyss" ? `奈落の施設（${E.type}兵・${E.attr}）への集結攻撃で、3人編成（リーダー・2nd・3rd）を決めたターン数の与ダメが多い順に並べます。編成ボーナスは自動計算＋サポート。` : m === "arena" ? "アリーナ（T3 110,000）で、3人編成を役ごとに点数にします。前衛防御＝耐久重視（被ダメ軽減・回復）、後衛攻撃＝狙われない前提の与ダメ（「非ターゲット時」が乗る）、1対1＝相手1部隊との与ダメ×耐久。手持ちから、キャラがかぶらないおすすめの5部隊と、役ごとの向いている編成を出します。" : m === "boss" ? `${E.k}（${E.attr}・${E.sp}）で、キャラがかぶらない2部隊の組み合わせを、決めたターン数の与ダメ合計が多い順に並べます。` : m === "vault" ? `宝庫（${E.attr}・${E.type}兵）で、治療費が安い順に並べます。` : m === "monster" ? ($("r_mobj").value === "baika" ? `${E.k}（${E.attr}・${E.sp}・Lv${$("r_lv").value}）を倒せる編成の中で、素材倍化が高い順に並べます（同じなら行軍速度が速い順＝同じ兵種どうしの組み合わせが上、その次に早く倒せる順）。${E.k === "魔獣（ソロ）" ? "下に、キャラがかぶらないおすすめの5部隊も出します。" : "集結の倍化は参加者それぞれなので、集結主（自分）の倍化です。"}` : `${E.k}（${E.attr}・${E.sp}）で、早く倒せる順に並べます。`) : `${E.k}（${E.attr}・${E.type}兵）で、決めたターン数の与ダメが多い順に並べます。`;
+  $("r_enote").textContent = m === "gather" ? `採集（${E.res === "all" ? "4資源の平均" : RES[+E.res]}）で、リーダー・サブのトリガーの「採集量・採集速度・行軍速度・運搬量」を重みで合計した点数の高い順に並べます。装備の分は入っていません（装備の最適化で選べます）。キャラがかぶらない「おすすめの5部隊」も出します。` : E.k === "キザハシ" ? `キザハシ（${E.attr}）で、決めたターン数の与ダメが多い順に並べます。こっちの反撃はなし、そのかわり相手の通常攻撃で毎ターン兵が約0.34%ずつ減っていく前提です（相手の属性が有利なら1.114倍減る）。兵が減ると与ダメも下がります。` : E.abyssField ? `奈落の野戦（相手 ${E.attr}・${E.type}兵）で、3人編成を決めたターン数の「与ダメ×耐久」が大きい順に並べます。耐久は被ダメ軽減・回復から。` : m === "raid" ? `レイド（${E.attr}・${E.sp}）で、3人編成を決めたターン数の与ダメ（通常・反撃・チャージ・アクティブ）が多い順に並べます。${$("x_obj").value === "heal" ? "回復役（アクティブスキルに回復効果があるキャラ）を1人以上入れた編成だけ出します。" : $("x_obj").value === "baika" ? "素材倍化（リーダー・2nd・3rdのトリガーの合計）が高い順、同じなら与ダメ順です。" : ""}` : m === "abyss" ? `奈落の施設（${E.type}兵・${E.attr}）への集結攻撃で、3人編成（リーダー・2nd・3rd）を決めたターン数の与ダメが多い順に並べます。編成ボーナスは自動計算＋サポート。` : m === "arena" ? "アリーナ（T3 110,000）で、3人編成を役ごとに点数にします。前衛防御＝耐久重視（被ダメ軽減・回復）、後衛攻撃＝狙われない前提の与ダメ（「非ターゲット時」が乗る）、1対1＝相手1部隊との与ダメ×耐久。手持ちから、キャラがかぶらないおすすめの5部隊と、役ごとの向いている編成を出します。" : m === "boss" ? `${E.k}（${E.attr}・${E.sp}）で、キャラがかぶらない2部隊の組み合わせを、決めたターン数の与ダメ合計が多い順に並べます。` : m === "vault" ? `宝庫（${E.attr}・${E.type}兵）で、治療費が安い順に並べます。` : m === "monster" ? ($("r_mobj").value === "baika" ? `${E.k}（${E.attr}・${E.sp}・Lv${$("r_lv").value}）を倒せる編成の中で、素材倍化が高い順に並べます（同じなら行軍速度が速い順＝同じ兵種どうしの組み合わせが上、その次に早く倒せる順）。${E.k === "魔獣（ソロ）" ? "下に、キャラがかぶらないおすすめの5部隊も出します。" : "集結の倍化は参加者それぞれなので、集結主（自分）の倍化です。"}` : `${E.k}（${E.attr}・${E.sp}）で、早く倒せる順に並べます。`) : `${E.k}（${E.attr}・${E.type}兵）で、決めたターン数の与ダメが多い順に並べます。`;
 }
 // キザハシ：こっちの反撃はなし、相手（ファルソディオ）の通常攻撃で毎ターン兵が約0.34%減る（11/14 集結の戦闘レポート：156ターンで負傷122万／230万）。属性不利なら×1.114
 const KIZA_HIT = 0.0034;
 // ほかの人と与ダメを競うイベント：奈落のS・キザハシ・領域改稿・泉戦（施設攻撃の集結）
 function isComp(E) { E = E || enemy(); return E.k === "領域改稿" || E.k === "キザハシ" || E.k === "施設攻撃（集結）" || (E.abyss && $("g_fac").value === "歩|雷"); }
-const noDeb = () => isComp() && $("r_deb").value !== "1";
+const noDeb = () => isComp() && $("r_deb").value === "0";
 const teamDeb = () => isComp() && $("r_deb").value === "1";
-function rankDefaults() { $("r_deb").value = enemy().k === "施設攻撃（集結）" ? "1" : "0"; } // 泉戦は状況しだいなので数える側、ほかは数えない側
+function rankDefaults() { $("r_deb").value = enemy().k === "施設攻撃（集結）" ? "2" : "0"; } // 泉は各同盟1部隊でしか殴れないので、初期は自分の分だけ
 function rankMode() { const E = enemy(); if (E.gather) return "gather"; if (E.k === "キザハシ") return "long"; return E.raid ? "raid" : E.abyss ? "abyss" : E.arena ? "arena" : E.vault ? "vault" : E.boss ? "boss" : E.mon ? "monster" : "long"; }
 $("r_go").addEventListener("click", () => { $("r_status").textContent = "計算中…"; setTimeout(renderRank, 20); });
 function renderArenaRank() {
@@ -1392,6 +1393,8 @@ function renderAbyssRank() {
     res.slice(0, top).map((r, i) => `<tr><td>${i + 1}</td><td>${r.L}・${r.S}・${r.R}</td><td>${r.mt}兵</td><td class="n">${fmt(r.tot / b.tot, 3)}</td>${fld ? `<td class="n">${fmt(r.dmg / bd, 3)}</td><td class="n">${fmt(r.tough, 2)}</td>` : ""}<td class="n">+${fmt((r.bonus - 1) * 100, 1)}%</td><td class="n">${fmt(r.sh[0] * 100)}／${fmt(r.sh[1] * 100)}／${fmt(r.sh[2] * 100)}%</td></tr>`).join("");
   $("r_status").textContent = `${fmt(pairs.length + res.length)}通りを計算（${fmt((performance.now() - t0) / 1000, 1)}秒）`;
 }
+// 回復役：アクティブスキルに回復効果があるキャラ
+function isHealer(n) { const a = ACTIVE[n]; return !!(a && (a.kind === "回復" || /回復/.test(a.note))); }
 function renderRaidRank() {
   const c = common(), E = enemy(), lt = $("r_ltype").value, top = +$("r_n").value, T = +$("r_T").value || 50;
   const sup = (parseFloat($("x_sup").value) || 0) / 100, actT = +$("x_actT").value || 20, AS = (parseFloat($("x_AS").value) || 0) / 100;
@@ -1403,21 +1406,25 @@ function renderRaidRank() {
     for (const mt of (L.tp === "統率" ? TYPES : [L.tp]).filter(x => !lt || x === lt))
       for (const sn of own) if (sn !== ln) pairs.push({ ln, sn, mt, s: run(L, CH[sn], null, mt).total });
   }
-  pairs.sort((a, b) => b.s - a.s);
+  const obj = $("x_obj").value, bk = n => baikaOf([CH[n]], E.sp);
+  pairs.forEach(p => { p.bk = bk(p.ln) + bk(p.sn); });
+  if (obj === "baika") pairs.sort((a, b) => b.bk - a.bk || b.s - a.s); else pairs.sort((a, b) => b.s - a.s);
   const res = [], seenL = {};
   pairs.forEach((p, i) => {
     seenL[p.ln] = (seenL[p.ln] || 0) + 1; if (i >= 120 && seenL[p.ln] > 3) return;
     for (const rn of own) { if (rn === p.ln || rn === p.sn) continue;
+      const heals = [p.ln, p.sn, rn].filter(isHealer);
+      if (obj === "heal" && !heals.length) continue;
       const L = CH[p.ln], S = CH[p.sn], R = CH[rn], r = run(L, S, R, p.mt);
-      res.push({ L: p.ln, S: p.sn, R: rn, mt: p.mt, tot: r.total, bonus: r.bonus, sh: [(r.parts.nrm + r.parts.ctr) / r.total, (r.parts.chL + r.parts.chS + r.parts.chR) / r.total, (r.parts.act || 0) / r.total] });
+      res.push({ L: p.ln, S: p.sn, R: rn, mt: p.mt, tot: r.total, bonus: r.bonus, heals, bk: p.bk + bk(rn), sh: [(r.parts.nrm + r.parts.ctr) / r.total, (r.parts.chL + r.parts.chS + r.parts.chR) / r.total, (r.parts.act || 0) / r.total] });
     }
   });
-  res.sort((a, b) => b.tot - a.tot);
+  if (obj === "baika") res.sort((a, b) => b.bk - a.bk || b.tot - a.tot); else res.sort((a, b) => b.tot - a.tot);
   if (!res.length) { $("r_table").innerHTML = `<tr><td>使うキャラが3人以上必要です。</td></tr>`; return; }
   const b = res[0];
   const act = n => { const a = ACTIVE[n]; return a ? (a.pw ? `${a.kind}${a.pw}` : a.buff ? `与ダメ+${fmt(a.buff * 100)}%` : a.kind) : "—"; };
-  $("r_table").innerHTML = `<tr><th>順位</th><th>リーダー・2nd・3rd</th><th>主力</th><th class="n">1位比</th><th class="n">編成ボーナス</th><th class="n">通常＋反撃／チャージ／アクティブ</th><th>アクティブ（Lv3）</th></tr>` +
-    res.slice(0, top).map((r, i) => `<tr><td>${i + 1}</td><td>${r.L}・${r.S}・${r.R}</td><td>${r.mt}兵</td><td class="n">${fmt(r.tot / b.tot, 3)}</td>${fld ? `<td class="n">${fmt(r.dmg / bd, 3)}</td><td class="n">${fmt(r.tough, 2)}</td>` : ""}<td class="n">+${fmt((r.bonus - 1) * 100, 1)}%</td><td class="n">${fmt(r.sh[0] * 100)}／${fmt(r.sh[1] * 100)}／${fmt(r.sh[2] * 100)}%</td><td class="note">${[r.L, r.S, r.R].map(act).join("・")}</td></tr>`).join("");
+  $("r_table").innerHTML = `<tr><th>順位</th><th>リーダー・2nd・3rd</th><th>主力</th><th class="n">1位比</th>${obj === "baika" ? '<th class="n">素材倍化</th>' : ""}${obj === "heal" ? "<th>回復役</th>" : ""}<th class="n">編成ボーナス</th><th class="n">通常＋反撃／チャージ／アクティブ</th><th>アクティブ（Lv3）</th></tr>` +
+    res.slice(0, top).map((r, i) => `<tr><td>${i + 1}</td><td>${r.L}・${r.S}・${r.R}</td><td>${r.mt}兵</td><td class="n">${fmt(r.tot / b.tot, 3)}</td>${obj === "baika" ? `<td class="n">+${fmt(r.bk * 100)}%</td>` : ""}${obj === "heal" ? `<td>${r.heals.map(n => n + "（" + ((ACTIVE[n].note.match(/回復\d+(\.\d+)?%/) || ["回復"])[0]) + "）").join("、")}</td>` : ""}<td class="n">+${fmt((r.bonus - 1) * 100, 1)}%</td><td class="n">${fmt(r.sh[0] * 100)}／${fmt(r.sh[1] * 100)}／${fmt(r.sh[2] * 100)}%</td><td class="note">${[r.L, r.S, r.R].map(act).join("・")}</td></tr>`).join("");
   $("r_status").textContent = `${fmt(pairs.length + res.length)}通りを計算（${fmt((performance.now() - t0) / 1000, 1)}秒）`;
 }
 function renderRank() {
@@ -1440,7 +1447,7 @@ function renderRank() {
           const b = r.withSlot; res.push({ L: ln, S: sn, mt, key: b.cost, turns: b.turns, win: b.win, inj: b.injSum, cost: b.cost, slot: b.slot });
         } else if (m === "boss") {
           const bb = (parseFloat($("r_bbase").value) || 0) / 100, btot = parseFloat($("r_btot").value) || c.total;
-          const r = runBoss(L, S, { attr: E.attr, species: E.sp, rally: E.rally, T: +$("r_T").value, counter: ($("r_ctr").value === "1"), noDebuff: $("r_deb").value !== "1", teamDeb: $("r_deb").value === "1", main: mt, total: btot, base: { 歩: bb, 弓: bb, 騎: bb }, bonus: c.bonus, N: c.N, CH: c.CH });
+          const r = runBoss(L, S, { attr: E.attr, species: E.sp, rally: E.rally, T: +$("r_T").value, counter: ($("r_ctr").value === "1"), noDebuff: $("r_deb").value === "0", teamDeb: $("r_deb").value === "1", main: mt, total: btot, base: { 歩: bb, 弓: bb, 騎: bb }, bonus: c.bonus, N: c.N, CH: c.CH });
           const tot = r.total; res.push({ L: ln, S: sn, mt, key: -tot, tot, sh: [r.parts.nrm / tot, r.parts.ctr / tot, (r.parts.chL + r.parts.chS) / tot] });
         } else if (m === "monster") {
           const r = runMonster(L, S, { lv: +$("r_lv").value, attr: E.attr, species: E.sp, rally: E.rally, main: mt, total: c.total, base: c.base, def: c.def, bonus: c.bonus, N: c.N, CH: c.CH });
@@ -1575,8 +1582,8 @@ function weightFn() {
   const atk = c.base[tp] + 3.5; // キャラのトリガー分をおおよそ足す
   const gen = 0.75 * (shn / (1 + atk + c.N) + shc / (1 + atk) + shg / (1 + atk + c.CH));
   const mon = E.mon && en !== "キザハシ", ral = E.rally, fac = !!E.facility;
-  const useDef = $("e_def").checked, useBk = mon && !E.boss && $("e_bk").value === "baika";
-  $("e_bk_l").classList.toggle("hidden", !(mon && !E.boss));
+  const useDef = $("e_def").checked, useBk = mon && !E.boss && !E.raid && $("e_bk").value === "baika";
+  $("e_bk_l").classList.toggle("hidden", !(mon && !E.boss && !E.raid));
   if (E.gather) { // 採集：採集量＞採集速度＞行軍速度＞運搬量（点数の重み）。資源限定のものは選んだ資源だけ（平均なら1/4）
     const gw = gatherW(), rs = E.res === "all" ? null : RES[+E.res];
     const rk = r => rs ? (r === rs ? 1 : 0) : 0.25;
